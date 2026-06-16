@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,15 +31,14 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 
-
 data class AlarmStatus(
     val temperature: Float,
-    val alarm_enabled: Boolean,
-    val alarm_hour: Int,
-    val alarm_minute: Int,
-    val alarm_track: Int,
+    @SerializedName("alarm_enabled") val alarmEnabled: Boolean,
+    @SerializedName("alarm_hour") val alarmHour: Int,
+    @SerializedName("alarm_minute") val alarmMinute: Int,
+    @SerializedName("alarm_track") val alarmTrack: Int,
     val volume: Int,
-    val is_ringing: Boolean
+    @SerializedName("is_ringing") val isRinging: Boolean
 )
 
 data class ControlRequest(
@@ -71,7 +71,6 @@ object AlarmNetwork {
     }
 }
 
-
 class AlarmViewModel : ViewModel() {
     private val _status = MutableStateFlow<AlarmStatus?>(null)
     val status: StateFlow<AlarmStatus?> = _status
@@ -92,7 +91,7 @@ class AlarmViewModel : ViewModel() {
                     } else {
                         _error.value = "Ошибка сервера: ${response.code()}"
                     }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     _error.value = "Нет связи с будильником. Подключитесь к Wi-Fi AlarmClock_ESP"
                 }
                 delay(2000)
@@ -106,59 +105,57 @@ class AlarmViewModel : ViewModel() {
                 AlarmNetwork.api.sendControl(
                     ControlRequest("set_alarm", hour, minute, track, volume, true)
                 )
-            } catch (e: java.lang.Exception) { _error.value = "Не удалось сохранить" }
+            } catch (_: Exception) { _error.value = "Не удалось сохранить" }
         }
     }
 
     fun disableAlarm() {
         viewModelScope.launch {
             try { AlarmNetwork.api.sendControl(ControlRequest("set_alarm", enabled = false)) }
-            catch (e: Exception) { _error.value = "Не удалось выключить" }
+            catch (_: Exception) { _error.value = "Не удалось выключить" }
         }
     }
 
     fun playTrack(trackId: Int) {
         viewModelScope.launch {
             try { AlarmNetwork.api.sendControl(ControlRequest("play_track", track = trackId)) }
-            catch (e: Exception) { _error.value = "Ошибка плеера" }
+            catch (_: Exception) { _error.value = "Ошибка плеера" }
         }
     }
 
     fun stopMusic() {
         viewModelScope.launch {
             try { AlarmNetwork.api.sendControl(ControlRequest("stop")) }
-            catch (e: Exception) { _error.value = "Не удалось остановить" }
+            catch (_: Exception) { _error.value = "Не удалось остановить" }
         }
     }
 }
 
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlarmClockScreen(viewModel: AlarmViewModel = viewModel()) {
+fun AlarmClockScreen(viewModel: AlarmViewModel) {
     val status by viewModel.status.collectAsState()
     val error by viewModel.error.collectAsState()
 
-    var hourInput by remember { mutableStateOf("00") }
-    var minuteInput by remember { mutableStateOf("00") }
+    var hourInput by remember { mutableStateOf(0) }
+    var minuteInput by remember { mutableStateOf(0) }
     var selectedTrack by remember { mutableStateOf(1) }
     var volumeInput by remember { mutableStateOf(20f) }
 
     LaunchedEffect(status) {
         status?.let {
-            hourInput = it.alarm_hour.toString().padStart(2, '0')
-            minuteInput = it.alarm_minute.toString().padStart(2, '0')
-            selectedTrack = it.alarm_track
+            hourInput = it.alarmHour
+            minuteInput = it.alarmMinute
+            selectedTrack = it.alarmTrack
             volumeInput = it.volume.toFloat()
         }
     }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Будильник ESP8266") }) }
-    ) { paddingValues ->
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
         Column(
             modifier = Modifier
-                .padding(paddingValues)
                 .padding(16.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
@@ -169,7 +166,6 @@ fun AlarmClockScreen(viewModel: AlarmViewModel = viewModel()) {
                 Text(text = it, color = Color.Red, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
 
-            // Инфо-панель
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -180,26 +176,97 @@ fun AlarmClockScreen(viewModel: AlarmViewModel = viewModel()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Статус:", fontSize = 18.sp)
                         val (text, color) = when {
-                            status?.is_ringing == true -> "ЗВОНИТ!" to Color(0xFFE6A23C)
-                            status?.alarm_enabled == true -> "ВКЛ" to Color(0xFF67C23A)
+                            status?.isRinging == true -> "ЗВОНИТ!" to Color(0xFFE6A23C)
+                            status?.alarmEnabled == true -> "ВКЛ" to Color(0xFF67C23A)
                             else -> "ВЫКЛ" to Color(0xFFF56C6C)
                         }
                         Text(
                             text = text, color = Color.White,
-                            modifier = Modifier.background(color, shape = MaterialTheme.shapes.small).padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .background(color, shape = MaterialTheme.shapes.small)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        OutlinedTextField(value = hourInput, onValueChange = { hourInput = it.take(2) }, label = { Text("Часы") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = minuteInput, onValueChange = { minuteInput = it.take(2) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f))
+
+                    Text("Установка времени:", fontWeight = FontWeight.Medium)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(80.dp)
+                        ) {
+                            Text(text = "Часы", fontSize = 12.sp, color = Color.Gray)
+                            IconButton(
+                                onClick = { hourInput = if (hourInput >= 23) 0 else hourInput + 1 },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                            ) {
+                                Text("▲", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            Text(
+                                text = hourInput.toString().padStart(2, '0'),
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            IconButton(
+                                onClick = { hourInput = if (hourInput <= 0) 23 else hourInput - 1 },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                            ) {
+                                Text("▼", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
+
+                        Text(
+                            text = ":",
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, bottom = 24.dp)
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(80.dp)
+                        ) {
+                            Text(text = "Минуты", fontSize = 12.sp, color = Color.Gray)
+                            IconButton(
+                                onClick = { minuteInput = if (minuteInput >= 59) 0 else minuteInput + 1 },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                            ) {
+                                Text("▲", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            Text(
+                                text = minuteInput.toString().padStart(2, '0'),
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            IconButton(
+                                onClick = { minuteInput = if (minuteInput <= 0) 59 else minuteInput - 1 },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape)
+                            ) {
+                                Text("▼", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
                     }
+
                     Text("Выбор трека:")
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf(1, 2, 3).forEach { trackId ->
@@ -210,13 +277,20 @@ fun AlarmClockScreen(viewModel: AlarmViewModel = viewModel()) {
                             )
                         }
                     }
+
                     Text("Громкость: ${volumeInput.toInt()}")
                     Slider(value = volumeInput, onValueChange = { volumeInput = it }, valueRange = 0f..30f)
+
                     Button(
-                        onClick = { viewModel.saveAlarmSettings(hourInput.toIntOrNull() ?: 0, minuteInput.toIntOrNull() ?: 0, selectedTrack, volumeInput.toInt()) },
+                        onClick = { viewModel.saveAlarmSettings(hourInput, minuteInput, selectedTrack, volumeInput.toInt()) },
                         modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF67C23A))
                     ) { Text("Сохранить и Включить", color = Color.White) }
-                    Button(onClick = { viewModel.disableAlarm() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF56C6C))) {
+
+                    Button(
+                        onClick = { viewModel.disableAlarm() },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF56C6C))
+                    ) {
                         Text("Выключить будильник", color = Color.White)
                     }
                 }
@@ -235,15 +309,14 @@ fun AlarmClockScreen(viewModel: AlarmViewModel = viewModel()) {
     }
 }
 
-
 class MainActivity : ComponentActivity() {
+    private val alarmViewModel = AlarmViewModel()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AlarmClockScreen()
-                }
+                AlarmClockScreen(viewModel = alarmViewModel)
             }
         }
     }
